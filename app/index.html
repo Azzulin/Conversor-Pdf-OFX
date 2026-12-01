@@ -415,6 +415,58 @@ td.deb { color: var(--debit); }
     return { info, tx };
   }
 
+  /* ---------- Caixa (extrato "Movimentações desde o dia ... até o dia ...") ---------- */
+  // Terceiro modelo da Caixa. Cada lançamento:
+  //   HISTÓRICO (ex.: CRED PIX CHAVE)            -> linha própria (pode faltar)
+  //   dd/mm/aaaa [favorecido]                    -> data
+  //   nº doc [favorecido] valor C|D saldo C|D    -> valor e saldo depois do lançamento
+  //   hh:mm:ss [continuação do favorecido]
+  //   [identificador do PIX: E + 31 caracteres]
+  // e "SALDO DIA" + "0 valor C|D" no fim de cada dia.
+  function lerCaixaMovimentacoes(texto) {
+    const info = novoInfo("Caixa", "104");
+    let m = texto.match(/Conta:\s*(\d+)\/(\d+)\/([\d-]+)/);
+    if (m) { info.agencia = m[1]; info.conta = m[3]; }
+    m = texto.match(/desde o dia (\d{2})\/(\d{2})\/(\d{4}) at\S* o dia (\d{2})\/(\d{2})\/(\d{4})/i);
+    if (m) { info.inicio = ymd(m[3], m[2], m[1]); info.fim = ymd(m[6], m[5], m[4]); }
+    m = texto.match(/Saldo anterior a \d{2}\/\d{2}\/\d{4}\s+R\$\s*([\d.]+,\d{2})\s*([CD])/i);
+    if (m) info.saldoInicial = sinal(m[2] === "D", m[1]);
+    const ruido = /^(Extrato(\s+#\S*)?$|#|Cliente:|Conta:|Data:|Movimenta|Data\/Hora|\d{1,2} de \S+ de \d{4},)/i;
+    const reVal = /^(\d+)\s*(.*?)\s*([\d.]+,\d{2}) ([CD]) ([\d.]+,\d{2}) ([CD])$/;
+    const L = linhasDe(texto), tx = [];
+    let pend = [], data = null, atual = null;
+    for (let i = 0; i < L.length; i++) {
+      const l = L[i];
+      let mt;
+      if (ruido.test(l)) continue;
+      if ((mt = l.match(/^SALDO DIA(?:\s+0\s+([\d.]+,\d{2}) ([CD]))?$/i))) {
+        if (!mt[1] && (mt = (L[i + 1] || "").match(/^0\s+([\d.]+,\d{2}) ([CD])$/))) i++;
+        if (mt && mt[1]) marcarSaldo(tx, sinal(mt[2] === "D", mt[1]));
+        pend = []; atual = null;
+        continue;
+      }
+      if (atual) {
+        if ((mt = l.match(/^\d{2}:\d{2}:\d{2}\s*(.*)$/))) { if (mt[1]) atual.desc += " " + mt[1]; continue; }
+        if (/^E[0-9A-Za-z]{20,}$/.test(l)) { atual = null; continue; }
+        atual = null;
+      }
+      if ((mt = l.match(/^(\d{2})\/(\d{2})\/(\d{4})\s*(.*)$/))) {
+        data = ymd(mt[3], mt[2], mt[1]);
+        if (mt[4]) pend.push(mt[4]);
+        continue;
+      }
+      if ((mt = l.match(reVal)) && data) {
+        atual = { data, doc: mt[1], desc: [...pend, mt[2]].filter(Boolean).join(" "),
+                  valor: sinal(mt[4] === "D", mt[3]), saldoApos: sinal(mt[6] === "D", mt[5]) };
+        tx.push(atual);
+        pend = [];
+        continue;
+      }
+      pend.push(l);
+    }
+    return { info, tx: tx.map(t => ({ data: t.data, desc: `${t.desc.replace(/\s+/g, " ").trim()} (doc ${t.doc})`, valor: t.valor, saldoApos: t.saldoApos })) };
+  }
+
   /* ---------- Sicoob ---------- */
   function lerSicoob(texto) {
     const info = novoInfo("Sicoob", "756");
@@ -763,6 +815,7 @@ td.deb { color: var(--debit); }
     { nome: "Sicredi", teste: (c, t) => /^Associado:/m.test(c) && /^Cooperativa:/m.test(c), ler: lerSicredi },
     { nome: "Unicred", teste: (c, t) => /Coop:\s*\d+\s*-\s*AG:/.test(c), ler: lerUnicred },
     { nome: "Caixa", teste: (c, t) => /C:AIXA|gerenciador\.caixa/.test(c), ler: lerCaixa },
+    { nome: "Caixa (movimentações)", teste: (c, t) => /Movimenta[çc][õo]es desde o dia/i.test(t) && /Saldo anterior a \d{2}\/\d{2}\/\d{4}/i.test(t), ler: lerCaixaMovimentacoes },
     { nome: "Caixa (internet banking)", teste: (c, t) => /Saldo anterior ao per[ií]odo solicitado/i.test(c) && /Data Efetiva/i.test(t), ler: lerCaixaInternet },
     { nome: "Banrisul", teste: (c, t) => /B A N R I S U L/.test(c), ler: lerBanrisul },
     { nome: "XP", teste: (c, t) => /XP INVESTIMENTOS/.test(c), ler: lerXP },
