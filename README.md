@@ -13,6 +13,7 @@ O PDF é lido no próprio computador. Nenhum extrato é enviado para a internet.
 | Banrisul | 041 | |
 | Caixa | 104 | Extrato do gerenciador, extrato impresso do internet banking ("extrato_pdf") e extrato "Movimentações desde o dia ... até o dia ..." |
 | Banco Inter | 077 | |
+| Conta Simples | 301 | Conta da Dock; o PDF vem do mais novo para o mais antigo e o conversor reordena. Confere saldo a saldo |
 | C6 Bank | 336 | Só extrato em texto; PDF em imagem não é lido |
 | BTG Pactual - Conta Investimento | 208 | As descrições são imagens no PDF e são lidas por OCR (confira). A agência não consta: preencher |
 | iFood - Conta Digital | 595 | O extrato não traz agência. O "saldo disponível" do cabeçalho pode diferir do saldo do último dia; o OFX usa o saldo do dia |
