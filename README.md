@@ -21,6 +21,7 @@ O PDF é lido no próprio computador. Nenhum extrato é enviado para a internet.
 | Nubank | 0260 | |
 | PagSeguro | 290 | |
 | RecargaPay (Rec-Pay) | 000 | Código do banco não encontrado (o Domínio usa a conta escolhida na tela). O cabeçalho não soma rendimento CDI e cashback, por isso a tela pode mostrar uma diferença pequena |
+| Santander | 033 | Extrato do Aplicativo Santander Empresas; vem do mais novo para o mais antigo e o conversor reordena. Confere saldo a saldo |
 | Sicoob | 756 | |
 | Sicredi | 748 | |
 | Stone | 197 | Agência/conta podem precisar de preenchimento |

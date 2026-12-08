@@ -149,6 +149,7 @@ td.deb { color: var(--debit); }
       <span class="chip">Nubank</span>
       <span class="chip">PagSeguro</span>
       <span class="chip">RecargaPay (Rec-Pay)</span>
+      <span class="chip">Santander</span>
       <span class="chip">Sicoob</span>
       <span class="chip">Sicredi</span>
       <span class="chip">Stone</span>
@@ -799,6 +800,46 @@ td.deb { color: var(--debit); }
     return { info, tx };
   }
 
+  /* ---------- Santander (Aplicativo Santander Empresas) ---------- */
+  // Linhas "dd/mm/aaaa [histórico] [documento] valor saldo", do mais novo para o mais antigo.
+  // Histórico em duas linhas fica centrado na linha do valor: uma linha acima e outra abaixo
+  // (a linha do valor traz só o documento). Se a linha do valor já traz o histórico, a sobra
+  // abaixo (ex.: depois da virada de página) é a continuação dele.
+  function lerSantander(texto) {
+    const info = novoInfo("Santander", "033");
+    let m = texto.match(/Ag[êe]ncia:\s*(\d+)\s+Conta:\s*([\d-]+)/i);
+    if (m) { info.agencia = m[1]; info.conta = m[2]; }
+    periodoBr(info, texto, /Per[íi]odos?:\s*(\d{2})\/(\d{2})\/(\d{4}) a (\d{2})\/(\d{2})\/(\d{4})/i);
+    const L = linhasDe(texto);
+    const ini = L.findIndex(l => /^Data Hist[óo]rico Documento Valor/i.test(l));
+    let fim = L.findIndex((l, i) => i > ini && /^(Saldo de ContaMax|Saldo Dispon[íi]vel\s+-?[\d.]+,\d{2}$|Posi[çc][ãa]o em:)/i.test(l));
+    if (fim < 0) fim = L.length;
+    const re = /^(\d{2})\/(\d{2})\/(\d{4})\s*(.*?)\s*(-?[\d.]+,\d{2})\s+(-?[\d.]+,\d{2})$/;
+    const itens = L.slice(ini + 1, fim)
+      .filter(l => !/^\d+\/\d+$/.test(l) && !/^Data Hist[óo]rico Documento/i.test(l))
+      .map(l => { const mt = l.match(re); return mt ? { mt } : { solto: l }; });
+    const anc = itens.map((x, i) => (x.mt ? i : -1)).filter(i => i >= 0);
+    if (!anc.length) return { info, tx: [] };
+    const soDoc = i => /^\d*$/.test(itens[i].mt[4].trim());
+    const acima = { [anc[0]]: itens.slice(0, anc[0]).map(x => x.solto) }, abaixo = {};
+    anc.forEach((a, k) => {
+      const b = k + 1 < anc.length ? anc[k + 1] : itens.length;
+      const soltos = itens.slice(a + 1, b).map(x => x.solto);
+      const doProximo = k + 1 < anc.length && soDoc(anc[k + 1]) ? 1 : 0;
+      const n = Math.max(0, soltos.length - doProximo);
+      abaixo[a] = soltos.slice(0, n);
+      if (k + 1 < anc.length) acima[anc[k + 1]] = soltos.slice(n);
+    });
+    const num = s => sinal(s.startsWith("-"), s.replace("-", ""));
+    const tx = anc.map(i => {
+      const mt = itens[i].mt, inl = mt[4].trim(), doc = soDoc(i) ? inl : "";
+      const desc = [...(acima[i] || []), doc ? "" : inl, ...(abaixo[i] || [])].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+      return { data: ymd(mt[3], mt[2], mt[1]), desc: (desc || "Lançamento") + (doc ? ` (doc ${doc})` : ""), valor: num(mt[5]), saldoApos: num(mt[6]) };
+    }).filter(t => !(t.valor === 0 && /^Abertura/i.test(t.desc)));
+    tx.reverse(); // vem do mais novo para o mais antigo
+    return { info, tx };
+  }
+
   /* ---------- Conta Digital iFood ---------- */
   // O PDF lista do lançamento mais novo para o mais antigo. Cada dia termina com "Saldo do dia",
   // que vale depois do último lançamento do dia (o primeiro listado daquele dia).
@@ -836,6 +877,7 @@ td.deb { color: var(--debit); }
   /* ---------- identificação do banco ---------- */
   const LEITORES = [
     { nome: "Conta Simples", teste: (c, t) => /Extrato emitido pela Conta Simples/i.test(t) && /Data Hist[óo]rico Cr[ée]dito D[ée]bito Saldo/i.test(t), ler: lerContaSimples },
+    { nome: "Santander", teste: (c, t) => /Santander/i.test(c) && /Data Hist[óo]rico Documento Valor/i.test(t), ler: lerSantander },
     { nome: "iFood", teste: (c, t) => /Extrato da Conta Digital iFood/.test(c), ler: lerIfood },
     { nome: "C6 Bank", teste: (c, t) => /^Extrato exportado no dia/m.test(c) && /C6 Bank/.test(t), ler: lerC6 },
     { nome: "PagSeguro", teste: (c, t) => /PagSeguro Internet/.test(c) && /Extrato da conta/i.test(c), ler: lerPagSeguro },
