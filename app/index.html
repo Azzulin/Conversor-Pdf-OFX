@@ -141,6 +141,7 @@ td.deb { color: var(--debit); }
       <span class="chip">Banrisul</span>
       <span class="chip">Caixa</span>
       <span class="chip">Conta Simples</span>
+      <span class="chip">Cresol</span>
       <span class="chip">Banco Inter</span>
       <span class="chip">C6 Bank</span>
       <span class="chip">BTG Pactual (Conta Investimento)</span>
@@ -840,6 +841,42 @@ td.deb { color: var(--debit); }
     return { info, tx };
   }
 
+  /* ---------- Cresol (133) ---------- */
+  // Dias do mais novo para o mais antigo: "dd/mm/aaaa", "Saldo do dia: + R$ x" (saldo no fim do dia)
+  // e os lançamentos "HISTÓRICO + R$ x" / "HISTÓRICO - R$ x". No fim, "Saldo Anterior: + R$ x".
+  function lerCresol(texto) {
+    const info = novoInfo("Cresol", "133");
+    let m = texto.match(/Ag[êe]ncia:\s*(\d+)\s+Conta:\s*([\d-]+)/i);
+    if (m) { info.agencia = m[1]; info.conta = m[2]; }
+    periodoBr(info, texto, /Per[íi]odo de (\d{2})\/(\d{2})\/(\d{4}) a (\d{2})\/(\d{2})\/(\d{4})/i);
+    m = texto.match(/Saldo Anterior:\s*([+-])\s*R\$\s?([\d.]+,\d{2})/i);
+    if (m) info.saldoInicial = sinal(m[1] === "-", m[2]);
+    m = texto.match(/Saldo da Conta Corrente\s*([+-])\s*R\$\s?([\d.]+,\d{2})/i);
+    if (m) info.saldo = sinal(m[1] === "-", m[2]);
+    const dias = []; // { data, saldo, tx: [] } na ordem do PDF
+    let dentro = false, dia = null;
+    for (const l of linhasDe(texto)) {
+      if (!dentro) { dentro = /^Lan[çc]amentos$/i.test(l); continue; }
+      if (/^(Totalizadores|Saldo Anterior:)/i.test(l)) break;
+      let mt;
+      if ((mt = l.match(/^(\d{2})\/(\d{2})\/(\d{4})$/))) { dia = { data: ymd(mt[3], mt[2], mt[1]), saldo: null, tx: [] }; dias.push(dia); continue; }
+      if (!dia) continue;
+      if ((mt = l.match(/^Saldo do dia:\s*([+-])\s*R\$\s?([\d.]+,\d{2})$/i))) { dia.saldo = sinal(mt[1] === "-", mt[2]); continue; }
+      if ((mt = l.match(/^(.+?)\s+([+-])\s?R\$\s?([\d.]+,\d{2})$/))) {
+        dia.tx.push({ data: dia.data, desc: mt[1].trim(), valor: sinal(mt[2] === "-", mt[3]) });
+        continue;
+      }
+      if (dia.tx.length) dia.tx[dia.tx.length - 1].desc += " " + l; // continuação do histórico
+    }
+    const tx = [];
+    for (const d of dias.reverse()) {
+      const doDia = d.tx.reverse();
+      tx.push(...doDia);
+      if (d.saldo != null) marcarSaldo(tx, d.saldo);
+    }
+    return { info, tx };
+  }
+
   /* ---------- Conta Digital iFood ---------- */
   // O PDF lista do lançamento mais novo para o mais antigo. Cada dia termina com "Saldo do dia",
   // que vale depois do último lançamento do dia (o primeiro listado daquele dia).
@@ -878,6 +915,7 @@ td.deb { color: var(--debit); }
   const LEITORES = [
     { nome: "Conta Simples", teste: (c, t) => /Extrato emitido pela Conta Simples/i.test(t) && /Data Hist[óo]rico Cr[ée]dito D[ée]bito Saldo/i.test(t), ler: lerContaSimples },
     { nome: "Santander", teste: (c, t) => /Santander/i.test(c) && /Data Hist[óo]rico Documento Valor/i.test(t), ler: lerSantander },
+    { nome: "Cresol", teste: (c, t) => /Consulta posi[çc][ãa]o consolidada/i.test(t) && /Saldo do dia:\s*[+-]\s*R\$/i.test(t), ler: lerCresol },
     { nome: "iFood", teste: (c, t) => /Extrato da Conta Digital iFood/.test(c), ler: lerIfood },
     { nome: "C6 Bank", teste: (c, t) => /^Extrato exportado no dia/m.test(c) && /C6 Bank/.test(t), ler: lerC6 },
     { nome: "PagSeguro", teste: (c, t) => /PagSeguro Internet/.test(c) && /Extrato da conta/i.test(c), ler: lerPagSeguro },
